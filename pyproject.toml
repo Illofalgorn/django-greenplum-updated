@@ -1,0 +1,17 @@
+[project]
+name = "django-greenplum-updated"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    'django >= 4.0',
+    "psycopg2; sys_platform != 'linux'",
+    "psycopg2-binary; sys_platform == 'linux'"
+]
+
+[tool.uv.sources]
+django-greenplum-updated = { editable = true, path = "." }
+
+[project.urls]
+Homepage = "https://github.com/Illofalgorn/django-greenplum-updated"
+Repository = "https://github.com/Illofalgorn/django-greenplum-updated"
+Issues = "https://github.com/Illofalgorn/django-greenplum-updated/issues"

@@ -10,8 +10,6 @@ psycopg2
 
 ## use
 
-
-
 ```python
 
 # Copy the django-greenplum to your porject root dir
@@ -19,26 +17,17 @@ psycopg2
 DATABASES = {
 
     'default': {
-
-        'ENGINE': 'django-greenplum',
-
-        'NAME': 'django-test',
-
-        'USER': 'gpadmin',
-
+        'ENGINE'  : 'django-greenplum',
+        'NAME'    : 'django-test',
+        'USER'    : 'gpadmin',
         'PASSWORD': 'xxxxxx',
-
-        'HOST': '127.0.0.1',
-
-        'PORT': '5432',
-
+        'HOST'    : '127.0.0.1',
+        'PORT'    : '5432',
     }
 
 }
 
 ```
-
-
 
 ## notice
 

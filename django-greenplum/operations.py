@@ -8,8 +8,8 @@ class DatabaseOperations(BaseDatabaseOperations):
     cast_char_field_without_max_length = 'varchar'
     explain_prefix = 'EXPLAIN'
     cast_data_types = {
-        'AutoField': 'integer',
-        'BigAutoField': 'bigint',
+        'AutoField'     : 'integer',
+        'BigAutoField'  : 'bigint',
         'SmallAutoField': 'smallint',
     }
 

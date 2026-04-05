@@ -1,0 +1,27 @@
+services:
+  greenplum:
+    platform: linux/amd64
+    shm_size: '2gb'
+    image: andruche/greenplum:7
+    privileged: true
+    container_name: local_greenplum_test
+    ports:
+      - "5439:5432"  # Внешний порт 5439, внутренний 5432
+      - "5889:5888"
+    environment:
+      - POSTGRES_USER=gpadmin
+      - POSTGRES_PASSWORD=pivotal
+      - POSTGRES_DB=test_db
+    networks:
+      - test_network
+    # Увеличим интервалы для здоровья, так как GP долго стартует
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U gpadmin -d template1" ]
+      interval: 20s
+      timeout: 10s
+      retries: 15
+
+networks:
+  test_network:
+    driver: bridge
+

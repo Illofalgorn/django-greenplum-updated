@@ -122,7 +122,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                 (
                     self.sql_alter_column_type % {
                         "column": self.quote_name(column),
-                        "type": serial_fields_map[new_type.lower()],
+                        "type"  : serial_fields_map[new_type.lower()],
                     },
                     [],
                 ),
@@ -141,9 +141,9 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                     ),
                     (
                         self.sql_alter_column % {
-                            "table": self.quote_name(table),
+                            "table"  : self.quote_name(table),
                             "changes": self.sql_alter_column_default % {
-                                "column": self.quote_name(column),
+                                "column" : self.quote_name(column),
                                 "default": "nextval('%s')" % self.quote_name(sequence_name),
                             }
                         },
@@ -151,16 +151,16 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                     ),
                     (
                         self.sql_set_sequence_max % {
-                            "table": self.quote_name(table),
-                            "column": self.quote_name(column),
+                            "table"   : self.quote_name(table),
+                            "column"  : self.quote_name(column),
                             "sequence": self.quote_name(sequence_name),
                         },
                         [],
                     ),
                     (
                         self.sql_set_sequence_owner % {
-                            'table': self.quote_name(table),
-                            'column': self.quote_name(column),
+                            'table'   : self.quote_name(table),
+                            'column'  : self.quote_name(column),
                             'sequence': self.quote_name(sequence_name),
                         },
                         [],
@@ -217,16 +217,16 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         return super()._index_columns(table, columns, col_suffixes, opclasses)
 
     def _create_unique_sql(
-        self, model, columns, name=None, condition=None, deferrable=None,
-        include=None, opclasses=None,
+            self, model, columns, name=None, condition=None, deferrable=None,
+            include=None, opclasses=None,
     ):
         if (
-            (
-                deferrable and
-                not self.connection.features.supports_deferrable_unique_constraints
-            ) or
-            (condition and not self.connection.features.supports_partial_indexes) or
-            (include and not self.connection.features.supports_covering_indexes)
+                (
+                        deferrable and
+                        not self.connection.features.supports_deferrable_unique_constraints
+                ) or
+                (condition and not self.connection.features.supports_partial_indexes) or
+                (include and not self.connection.features.supports_covering_indexes)
         ):
             return None
 
@@ -294,7 +294,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                 to_column = field.remote_field.model._meta.get_field(field.remote_field.field_name).column
                 if self.sql_create_inline_fk:
                     definition += ' ' + self.sql_create_inline_fk % {
-                        'to_table': self.quote_name(to_table),
+                        'to_table' : self.quote_name(to_table),
                         'to_column': self.quote_name(to_column),
                     }
                 elif self.connection.features.supports_foreign_keys:
@@ -312,9 +312,9 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                     self.deferred_sql.extend(autoinc_sql)
         constraints = [constraint.constraint_sql(model, self) for constraint in model._meta.constraints]
         sql = self.sql_create_table % {
-            'table': self.quote_name(model._meta.db_table),
+            'table'     : self.quote_name(model._meta.db_table),
             'definition': ', '.join(constraint for constraint in (*column_sqls, *constraints) if constraint),
-            'key': model._meta.pk.name,
+            'key'       : model._meta.pk.name,
         }
         if model._meta.db_tablespace:
             tablespace_sql = self.connection.ops.tablespace_sql(model._meta.db_tablespace)

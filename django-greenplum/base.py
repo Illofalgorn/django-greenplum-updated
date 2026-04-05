@@ -39,7 +39,6 @@ PSYCOPG2_VERSION = psycopg2_version()
 if PSYCOPG2_VERSION < (2, 5, 4):
     raise ImproperlyConfigured("psycopg2_version 2.5.4 or newer is required; you have %s" % psycopg2.__version__)
 
-
 # Some of these import psycopg2, so import them after checking if it's installed.
 from .client import DatabaseClient  # NOQA
 from .creation import DatabaseCreation  # NOQA
@@ -70,55 +69,55 @@ class DatabaseWrapper(BaseDatabaseWrapper):
     # be interpolated against the values of Field.__dict__ before being output.
     # If a column type is set to None, it won't be included in the output.
     data_types = {
-        'AutoField': 'serial',
-        'BigAutoField': 'bigserial',
-        'BinaryField': 'bytea',
-        'BooleanField': 'boolean',
-        'CharField': 'varchar(%(max_length)s)',
-        'DateField': 'date',
-        'DateTimeField': 'timestamp with time zone',
-        'DecimalField': 'numeric(%(max_digits)s, %(decimal_places)s)',
-        'DurationField': 'interval',
-        'FileField': 'varchar(%(max_length)s)',
-        'FilePathField': 'varchar(%(max_length)s)',
-        'FloatField': 'double precision',
-        'IntegerField': 'integer',
-        'BigIntegerField': 'bigint',
-        'IPAddressField': 'inet',
-        'GenericIPAddressField': 'inet',
-        'JSONField': 'jsonb',
-        'NullBooleanField': 'boolean',
-        'OneToOneField': 'integer',
-        'PositiveBigIntegerField': 'bigint',
-        'PositiveIntegerField': 'integer',
+        'AutoField'                : 'serial',
+        'BigAutoField'             : 'bigserial',
+        'BinaryField'              : 'bytea',
+        'BooleanField'             : 'boolean',
+        'CharField'                : 'varchar(%(max_length)s)',
+        'DateField'                : 'date',
+        'DateTimeField'            : 'timestamp with time zone',
+        'DecimalField'             : 'numeric(%(max_digits)s, %(decimal_places)s)',
+        'DurationField'            : 'interval',
+        'FileField'                : 'varchar(%(max_length)s)',
+        'FilePathField'            : 'varchar(%(max_length)s)',
+        'FloatField'               : 'double precision',
+        'IntegerField'             : 'integer',
+        'BigIntegerField'          : 'bigint',
+        'IPAddressField'           : 'inet',
+        'GenericIPAddressField'    : 'inet',
+        'JSONField'                : 'jsonb',
+        'NullBooleanField'         : 'boolean',
+        'OneToOneField'            : 'integer',
+        'PositiveBigIntegerField'  : 'bigint',
+        'PositiveIntegerField'     : 'integer',
         'PositiveSmallIntegerField': 'smallint',
-        'SlugField': 'varchar(%(max_length)s)',
-        'SmallAutoField': 'smallserial',
-        'SmallIntegerField': 'smallint',
-        'TextField': 'text',
-        'TimeField': 'time',
-        'UUIDField': 'uuid',
+        'SlugField'                : 'varchar(%(max_length)s)',
+        'SmallAutoField'           : 'smallserial',
+        'SmallIntegerField'        : 'smallint',
+        'TextField'                : 'text',
+        'TimeField'                : 'time',
+        'UUIDField'                : 'uuid',
     }
     data_type_check_constraints = {
-        'PositiveBigIntegerField': '"%(column)s" >= 0',
-        'PositiveIntegerField': '"%(column)s" >= 0',
+        'PositiveBigIntegerField'  : '"%(column)s" >= 0',
+        'PositiveIntegerField'     : '"%(column)s" >= 0',
         'PositiveSmallIntegerField': '"%(column)s" >= 0',
     }
     operators = {
-        'exact': '= %s',
-        'iexact': '= UPPER(%s)',
-        'contains': 'LIKE %s',
-        'icontains': 'LIKE UPPER(%s)',
-        'regex': '~ %s',
-        'iregex': '~* %s',
-        'gt': '> %s',
-        'gte': '>= %s',
-        'lt': '< %s',
-        'lte': '<= %s',
-        'startswith': 'LIKE %s',
-        'endswith': 'LIKE %s',
+        'exact'      : '= %s',
+        'iexact'     : '= UPPER(%s)',
+        'contains'   : 'LIKE %s',
+        'icontains'  : 'LIKE UPPER(%s)',
+        'regex'      : '~ %s',
+        'iregex'     : '~* %s',
+        'gt'         : '> %s',
+        'gte'        : '>= %s',
+        'lt'         : '< %s',
+        'lte'        : '<= %s',
+        'startswith' : 'LIKE %s',
+        'endswith'   : 'LIKE %s',
         'istartswith': 'LIKE UPPER(%s)',
-        'iendswith': 'LIKE UPPER(%s)',
+        'iendswith'  : 'LIKE UPPER(%s)',
     }
 
     # The patterns below are used to generate SQL pattern lookup clauses when
@@ -131,12 +130,12 @@ class DatabaseWrapper(BaseDatabaseWrapper):
     # the LIKE operator.
     pattern_esc = r"REPLACE(REPLACE(REPLACE({}, E'\\', E'\\\\'), E'%%', E'\\%%'), E'_', E'\\_')"
     pattern_ops = {
-        'contains': "LIKE '%%' || {} || '%%'",
-        'icontains': "LIKE '%%' || UPPER({}) || '%%'",
-        'startswith': "LIKE {} || '%%'",
+        'contains'   : "LIKE '%%' || {} || '%%'",
+        'icontains'  : "LIKE '%%' || UPPER({}) || '%%'",
+        'startswith' : "LIKE {} || '%%'",
         'istartswith': "LIKE UPPER({}) || '%%'",
-        'endswith': "LIKE '%%' || {}",
-        'iendswith': "LIKE '%%' || UPPER({})",
+        'endswith'   : "LIKE '%%' || {}",
+        'iendswith'  : "LIKE '%%' || UPPER({})",
     }
 
     Database = Database

@@ -34,21 +34,23 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     supports_temporal_subtraction = True
     supports_slicing_ordering_in_compound = True
     create_test_procedure_without_params_sql = """
-        CREATE FUNCTION test_procedure () RETURNS void AS $$
-        DECLARE
-            V_I INTEGER;
-        BEGIN
-            V_I := 1;
-        END;
-    $$ LANGUAGE plpgsql;"""
+                                               CREATE FUNCTION test_procedure() RETURNS void AS
+                                               $$
+                                               DECLARE
+                                                   V_I INTEGER;
+                                               BEGIN
+                                                   V_I := 1;
+                                               END;
+                                               $$ LANGUAGE plpgsql;"""
     create_test_procedure_with_int_param_sql = """
-        CREATE FUNCTION test_procedure (P_I INTEGER) RETURNS void AS $$
-        DECLARE
-            V_I INTEGER;
-        BEGIN
-            V_I := P_I;
-        END;
-    $$ LANGUAGE plpgsql;"""
+                                               CREATE FUNCTION test_procedure(P_I INTEGER) RETURNS void AS
+                                               $$
+                                               DECLARE
+                                                   V_I INTEGER;
+                                               BEGIN
+                                                   V_I := P_I;
+                                               END;
+                                               $$ LANGUAGE plpgsql;"""
     requires_casted_case_in_updates = True
     supports_over_clause = True
     only_supports_unbounded_with_preceding_and_following = True
@@ -71,7 +73,7 @@ class DatabaseFeatures(BaseDatabaseFeatures):
         if self.is_postgresql_10:
             return {
                 'non_default': 'sv-x-icu',
-                'swedish_ci': 'sv-x-icu',
+                'swedish_ci' : 'sv-x-icu',
             }
         return {}
 
@@ -79,8 +81,8 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     def introspected_field_types(self):
         return {
             **super().introspected_field_types,
-            'PositiveBigIntegerField': 'BigIntegerField',
-            'PositiveIntegerField': 'IntegerField',
+            'PositiveBigIntegerField'  : 'BigIntegerField',
+            'PositiveIntegerField'     : 'IntegerField',
             'PositiveSmallIntegerField': 'SmallIntegerField',
         }
 
