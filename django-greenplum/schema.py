@@ -185,7 +185,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
 
     def _alter_field(self, model, old_field, new_field, old_type, new_type,
                      old_db_params, new_db_params, strict=False):
-        # Drop indexes on varchar/text/citext columns that are changing to a
+        #   Drop indexes on varchar/text/citext columns that are changing to a
         # different type.
         if (old_field.db_index or old_field.unique) and (
                 (old_type.startswith('varchar') and not new_type.startswith('varchar')) or
@@ -320,6 +320,9 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             tablespace_sql = self.connection.ops.tablespace_sql(model._meta.db_tablespace)
             if tablespace_sql:
                 sql += ' ' + tablespace_sql
+        partition = getattr(model, 'greenplum_partition', None)
+        if partition is not None:
+            sql += ' ' + partition.as_sql(self, model)
         return sql, params
 
     def _create_index_sql(

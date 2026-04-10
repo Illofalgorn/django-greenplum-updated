@@ -1,3 +1,5 @@
+import re
+
 from django.db.backends.base.introspection import (
     BaseDatabaseIntrospection, FieldInfo, TableInfo,
 )
@@ -54,6 +56,12 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
             WHERE c.relkind IN ('f', 'm', 'p', 'r', 'v')
                 AND n.nspname NOT IN ('pg_catalog', 'pg_toast')
                 AND pg_catalog.pg_table_is_visible(c.oid)
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM pg_catalog.pg_inherits i
+                    JOIN pg_catalog.pg_partition p ON p.parrelid = i.inhparent
+                    WHERE i.inhrelid = c.oid
+                )
         """.format('c.relispartition' if self.connection.features.supports_table_partitions else 'FALSE'))
         return [TableInfo(*row) for row in cursor.fetchall() if row[0] not in self.ignored_tables]
 
@@ -237,3 +245,190 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
                     "options"    : options,
                 }
         return constraints
+
+    # ------------------------------------------------------------------
+    # Greenplum partition introspection
+    # ------------------------------------------------------------------
+
+    def get_partition_info(self, cursor, table_name):
+        """
+        Return partition configuration for *table_name* if it is a
+        Greenplum-partitioned table, otherwise return ``None``.
+
+        Return value is a dict suitable for reconstructing a
+        ``RangePartition`` or ``ListPartition`` definition:
+
+        Range (automatic)::
+
+            {
+                'type': 'range',
+                'column': 'order_date',
+                'start': '2020-01-01',
+                'end': '2026-01-01',
+                'every': '1 month',
+                'start_inclusive': True,
+                'end_exclusive': True,
+            }
+
+        Range (manual named partitions)::
+
+            {
+                'type': 'range',
+                'column': 'id',
+                'partitions': [('p1', '1', '1000'), ...],
+                'start_inclusive': True,
+                'end_exclusive': True,
+            }
+
+        List::
+
+            {
+                'type': 'list',
+                'column': 'region',
+                'partitions': [('north', ['north', 'northeast']), ...],
+            }
+        """
+        try:
+            cursor.execute(
+                """
+                SELECT
+                    partitiontype,
+                    partitioncolumn,
+                    partitionname,
+                    partitionlistvalues,
+                    partitionrangestart,
+                    partitionrangeend,
+                    partitionstartinclusive,
+                    partitionendinclusive,
+                    partitioneveryclause,
+                    partitionisdefault
+                FROM pg_catalog.pg_partitions
+                WHERE tablename = %s
+                  AND partitionlevel = 0
+                  AND partitionisdefault = false
+                ORDER BY partitionrank
+                """,
+                [table_name],
+            )
+        except Exception:
+            return None
+
+        rows = cursor.fetchall()
+        if not rows:
+            return None
+
+        part_type = rows[0][0]   # 'range' or 'list'
+        column    = rows[0][1]
+
+        if part_type == 'range':
+            start_inclusive = bool(rows[0][6])
+            end_inclusive   = bool(rows[-1][7])
+            every_clause    = rows[0][8]
+
+            if every_clause:
+                return {
+                    'type'           : 'range',
+                    'column'         : column,
+                    'start'          : self._clean_partition_value(rows[0][4]),
+                    'end'            : self._clean_partition_value(rows[-1][5]),
+                    'every'          : self._clean_every_value(every_clause),
+                    'start_inclusive': start_inclusive,
+                    'end_exclusive'  : not end_inclusive,
+                }
+
+            partitions = [
+                (
+                    row[2],  # partitionname
+                    self._clean_partition_value(row[4]),
+                    self._clean_partition_value(row[5]),
+                )
+                for row in rows
+            ]
+            return {
+                'type'           : 'range',
+                'column'         : column,
+                'partitions'     : partitions,
+                'start_inclusive': start_inclusive,
+                'end_exclusive'  : not end_inclusive,
+            }
+
+        if part_type == 'list':
+            partitions = [
+                (row[2], self._parse_list_values(row[3]))
+                for row in rows
+            ]
+            return {
+                'type'      : 'list',
+                'column'    : column,
+                'partitions': partitions,
+            }
+
+        return None
+
+    # ------------------------------------------------------------------
+    # Helpers for cleaning Greenplum catalog values
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _clean_partition_value(val):
+        """Strip Greenplum type-cast annotations from a boundary value.
+
+        ``'2020-01-01'::date``  →  ``'2020-01-01'``
+        ``1::integer``          →  ``'1'``
+        """
+        if val is None:
+            return None
+        val = val.strip()
+        # Remove trailing ::typename
+        val = re.sub(r'::[a-zA-Z0-9_ ]+$', '', val).strip()
+        # Unwrap single quotes
+        if val.startswith("'") and val.endswith("'"):
+            return val[1:-1]
+        return val
+
+    @staticmethod
+    def _clean_every_value(every_val):
+        """Normalise the EVERY clause string from pg_partitions.
+
+        ``'1 month'::interval`` →  ``'1 month'``  (str)
+        ``'10'::integer``       →  ``10``           (int)
+        """
+        if every_val is None:
+            return None
+        val = every_val.strip()
+        # Remove trailing ::typename
+        val = re.sub(r'::[a-zA-Z0-9_ ]+$', '', val).strip()
+        # Unwrap single quotes
+        if val.startswith("'") and val.endswith("'"):
+            val = val[1:-1]
+        # Return numeric types as numbers
+        try:
+            return int(val)
+        except ValueError:
+            pass
+        try:
+            return float(val)
+        except ValueError:
+            pass
+        return val
+
+    @staticmethod
+    def _parse_list_values(values_str):
+        """Parse a Greenplum list-partition values string into a Python list.
+
+        ``"'north','northeast'"``  →  ``['north', 'northeast']``
+        ``"1,2,3"``                →  ``[1, 2, 3]``
+        """
+        if not values_str:
+            return []
+        values = []
+        for token in re.split(r',\s*', values_str.strip()):
+            token = token.strip()
+            if token.startswith("'") and token.endswith("'"):
+                values.append(token[1:-1])
+            else:
+                try:
+                    values.append(int(token))
+                except ValueError:
+                    values.append(token)
+        return values

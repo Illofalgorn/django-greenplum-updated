@@ -12,3 +12,4 @@ class GreenplumConfig(AppConfig):
 
     # Человекочитаемое имя для админки
     verbose_name = 'Django Greenplum Connector'
+    
