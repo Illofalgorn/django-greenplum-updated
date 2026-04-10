@@ -1,6 +1,7 @@
 from django.db import models
 
-from partition import RangePartition, ListPartition
+from django_greenplum.partition import RangePartition, ListPartition
+
 
 
 class Orders(models.Model):

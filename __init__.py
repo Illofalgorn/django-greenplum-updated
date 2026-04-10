@@ -1,1 +1,1 @@
-default_app_config = 'django_greenplum.apps.Green1lumConfig'
+default_app_config = 'django_greenplum.apps.GreenplumConfig'
