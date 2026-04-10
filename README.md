@@ -16,7 +16,13 @@ Originally authored by [souno](https://github.com/souno).
 
 ## Installation
 
-Copy the `django-greenplum` directory to your project root, then configure the database backend:
+You can install the package via `pip` or `uv`:
+
+### Using uv (recommended)
+
+```bash
+uv add django-greenplum-updated
+```
 
 ```python
 DATABASES = {
@@ -35,7 +41,8 @@ DATABASES = {
 
 ## Partitioning
 
-Greenplum supports table partitioning at the storage level. This backend lets you declare the partition strategy directly on your Django model as a class attribute.
+Greenplum supports table partitioning at the storage level. This backend lets you declare the partition strategy
+directly on your Django model as a class attribute.
 
 Import the partition class and assign it to `greenplum_partition`:
 
@@ -50,14 +57,14 @@ Splits the table into equal sub-partitions over a continuous range.
 ```python
 class Orders(models.Model):
     order_date = models.DateField()
-    amount     = models.DecimalField(max_digits=12, decimal_places=2)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
 
     greenplum_partition = RangePartition(
         column='order_date',
         start='2020-01-01',
         end='2026-01-01',
-        every='1 month',   # string → INTERVAL '1 month'
-                           # integer → plain numeric step
+        every='1 month',  # string → INTERVAL '1 month'
+        # integer → plain numeric step
     )
 ```
 
@@ -72,7 +79,7 @@ PARTITION BY RANGE ("order_date")
 
 ```python
 class Events(models.Model):
-    event_date  = models.DateField()
+    event_date = models.DateField()
     description = models.TextField()
 
     greenplum_partition = RangePartition(
@@ -89,7 +96,7 @@ class Events(models.Model):
 
 ```python
 class Sales(models.Model):
-    region  = models.CharField(max_length=20)
+    region = models.CharField(max_length=20)
     revenue = models.DecimalField(max_digits=14, decimal_places=2)
 
     greenplum_partition = ListPartition(
@@ -104,31 +111,33 @@ class Sales(models.Model):
 
 ### RangePartition parameters
 
-| Parameter         | Type              | Description                                                       |
-|-------------------|-------------------|-------------------------------------------------------------------|
-| `column`          | `str`             | Model field name to partition by                                  |
-| `start`           | value             | Inclusive start bound (required with `every`)                     |
-| `end`             | value             | Exclusive end bound (required with `every`)                       |
-| `every`           | `str` or `int`    | Step for automatic partitions (`"1 month"`, `"1 year"`, `10`, …) |
-| `partitions`      | list of 3-tuples  | Manual named partitions `(name, start, end)`                      |
-| `start_inclusive` | `bool` (default `True`)  | Whether the start bound is `INCLUSIVE`                   |
-| `end_exclusive`   | `bool` (default `True`)  | Whether the end bound is `EXCLUSIVE`                     |
+| Parameter         | Type                    | Description                                                      |
+|-------------------|-------------------------|------------------------------------------------------------------|
+| `column`          | `str`                   | Model field name to partition by                                 |
+| `start`           | value                   | Inclusive start bound (required with `every`)                    |
+| `end`             | value                   | Exclusive end bound (required with `every`)                      |
+| `every`           | `str` or `int`          | Step for automatic partitions (`"1 month"`, `"1 year"`, `10`, …) |
+| `partitions`      | list of 3-tuples        | Manual named partitions `(name, start, end)`                     |
+| `start_inclusive` | `bool` (default `True`) | Whether the start bound is `INCLUSIVE`                           |
+| `end_exclusive`   | `bool` (default `True`) | Whether the end bound is `EXCLUSIVE`                             |
 
 `every` and `partitions` are mutually exclusive.
 
 ### ListPartition parameters
 
-| Parameter    | Type               | Description                                         |
-|--------------|--------------------|-----------------------------------------------------|
-| `column`     | `str`              | Model field name to partition by                    |
-| `partitions` | list of 2-tuples   | `(partition_name, [value, value, …])` for each partition |
+| Parameter    | Type             | Description                                              |
+|--------------|------------------|----------------------------------------------------------|
+| `column`     | `str`            | Model field name to partition by                         |
+| `partitions` | list of 2-tuples | `(partition_name, [value, value, …])` for each partition |
 
 ---
 
 ## Notices
 
-1. The primary key is used as the **distribution key** by default. Greenplum does not support multiple unique keys on the same table — avoid defining `unique=True` on non-primary-key fields.
+1. The primary key is used as the **distribution key** by default. Greenplum does not support multiple unique keys on
+   the same table — avoid defining `unique=True` on non-primary-key fields.
 
 2. Because of the above limitation, the default Django `admin` and `auth` applications may not work as expected.
 
-3. Partition child tables are automatically excluded from Django's model introspection — only the parent (root) table is visible.
+3. Partition child tables are automatically excluded from Django's model introspection — only the parent (root) table is
+   visible.
