@@ -12,4 +12,10 @@ class GreenplumConfig(AppConfig):
 
     # Человекочитаемое имя для админки
     verbose_name = 'Django Greenplum Connector'
+
+    def ready(self):
+        # Teach Django's migration framework about the ``greenplum_partition``
+        # model option so ``makemigrations`` detects changes to partitioning.
+        from .partition import install_partition_migration_support
+        install_partition_migration_support()
     

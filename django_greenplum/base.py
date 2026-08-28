@@ -219,6 +219,13 @@ class DatabaseWrapper(BaseDatabaseWrapper):
     def init_connection_state(self):
         self.connection.set_client_encoding('UTF8')
 
+        # Greenplum may start with an empty search_path; set a sensible default
+        # unless the user already specified one via OPTIONS['options'].
+        options_str = self.settings_dict.get('OPTIONS', {}).get('options', '')
+        if 'search_path' not in options_str:
+            with self.connection.cursor() as cursor:
+                cursor.execute('SET search_path TO "$user", public')
+
         timezone_changed = self.ensure_timezone()
         if timezone_changed:
             # Commit after setting the time zone (see #17062)

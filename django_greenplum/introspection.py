@@ -48,21 +48,27 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
 
     def get_table_list(self, cursor):
         """Return a list of table and view names in the current database."""
+        # ``pg_class.relispartition`` only exists on PostgreSQL 10+ (declarative
+        # partitioning).  Greenplum 6 is based on PostgreSQL 9.4 and does not
+        # have that column, so referencing it raises "column c.relispartition
+        # does not exist".  Substitute the constant FALSE on such backends for
+        # BOTH the CASE expression and the WHERE filter (the placeholder must be
+        # applied everywhere the column is used, not only in the CASE).
+        partition_predicate = (
+            'c.relispartition'
+            if self.connection.features.supports_table_partitions
+            else 'FALSE'
+        )
         cursor.execute("""
             SELECT c.relname,
-            CASE WHEN {} THEN 'p' WHEN c.relkind IN ('m', 'v') THEN 'v' ELSE 't' END
+            CASE WHEN {pred} THEN 'p' WHEN c.relkind IN ('m', 'v') THEN 'v' ELSE 't' END
             FROM pg_catalog.pg_class c
             LEFT JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
             WHERE c.relkind IN ('f', 'm', 'p', 'r', 'v')
                 AND n.nspname NOT IN ('pg_catalog', 'pg_toast')
                 AND pg_catalog.pg_table_is_visible(c.oid)
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM pg_catalog.pg_inherits i
-                    JOIN pg_catalog.pg_partition p ON p.parrelid = i.inhparent
-                    WHERE i.inhrelid = c.oid
-                )
-        """.format('c.relispartition' if self.connection.features.supports_table_partitions else 'FALSE'))
+                AND NOT {pred}
+        """.format(pred=partition_predicate))
         return [TableInfo(*row) for row in cursor.fetchall() if row[0] not in self.ignored_tables]
 
     def get_table_description(self, cursor, table_name):
@@ -249,6 +255,63 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
     # ------------------------------------------------------------------
     # Greenplum partition introspection
     # ------------------------------------------------------------------
+
+    def is_partitioned(self, cursor, table_name):
+        """
+        Return ``True`` if *table_name* is a Greenplum-partitioned table.
+
+        Works across Greenplum versions: Greenplum 7+ exposes native
+        declarative partitioning via ``pg_partitioned_table`` (the classic
+        ``pg_partitions`` view was removed), while Greenplum 6 only has the
+        classic ``pg_partitions`` view.  As a last resort we look for child
+        tables in ``pg_inherits``, which exists on every supported version.
+        """
+        # Greenplum 7+ (PostgreSQL 10+ native partitioning catalog).
+        try:
+            cursor.execute(
+                """
+                SELECT 1
+                FROM pg_catalog.pg_partitioned_table pt
+                JOIN pg_catalog.pg_class c ON c.oid = pt.partrelid
+                WHERE c.relname = %s
+                  AND pg_catalog.pg_table_is_visible(c.oid)
+                LIMIT 1
+                """,
+                [table_name],
+            )
+            if cursor.fetchone():
+                return True
+        except Exception:
+            pass
+        # Greenplum 6 (classic partitioning catalog view).
+        try:
+            cursor.execute(
+                "SELECT 1 FROM pg_catalog.pg_partitions "
+                "WHERE tablename = %s LIMIT 1",
+                [table_name],
+            )
+            if cursor.fetchone():
+                return True
+        except Exception:
+            pass
+        # Fallback: any inheritance children (classic partitions are children).
+        try:
+            cursor.execute(
+                """
+                SELECT 1
+                FROM pg_catalog.pg_inherits i
+                JOIN pg_catalog.pg_class parent ON parent.oid = i.inhparent
+                WHERE parent.relname = %s
+                  AND pg_catalog.pg_table_is_visible(parent.oid)
+                LIMIT 1
+                """,
+                [table_name],
+            )
+            if cursor.fetchone():
+                return True
+        except Exception:
+            pass
+        return False
 
     def get_partition_info(self, cursor, table_name):
         """

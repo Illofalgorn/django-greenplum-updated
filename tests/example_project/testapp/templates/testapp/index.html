@@ -1,0 +1,23 @@
+{% extends "testapp/base.html" %}
+
+{% block title %}Greenplum demo — dashboard{% endblock %}
+
+{% block content %}
+    <h1>Greenplum data demo</h1>
+    <p class="sub">
+        Every model below is routed to the <code>gp</code> (Greenplum) database.
+        Open a model to read, create and delete rows against a live Greenplum
+        instance.
+    </p>
+
+    <div class="cards">
+        {% for card in cards %}
+            <div class="card">
+                <h2><a href="{% url 'testapp:model_list' card.key %}">{{ card.label }}</a></h2>
+                <p class="sub">{{ card.description }}</p>
+                <div class="count">{{ card.count }}</div>
+                <div class="sub">rows in Greenplum</div>
+            </div>
+        {% endfor %}
+    </div>
+{% endblock %}

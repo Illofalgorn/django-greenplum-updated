@@ -14,7 +14,7 @@ class Orders(models.Model):
         column='order_date',
         start='2020-01-01',
         end='2026-01-01',
-        every='1 month',
+        every='1 month', default_partition='fall_back'
     )
 
     class Meta:

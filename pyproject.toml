@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "django-greenplum-updated"
-version = "0.1.3"
+version = "0.1.4"
 requires-python = ">=3.10"
 dependencies = [
     'django >= 3.0',
@@ -29,3 +29,14 @@ exclude = ["django_greenplum/management"]
 packages = ["django_greenplum"]
 # Если management лежит ВНУТРИ django_greenplum, исключаем так:
 exclude = ["django_greenplum/management"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "example_project.settings"
+pythonpath = ["tests/example_project"]
+
+[project.optional-dependencies]
+test = [
+    "pytest",
+    "pytest-django",
+    "psycopg2-binary", # Нужен для тестов, если не установлен в системе
+]

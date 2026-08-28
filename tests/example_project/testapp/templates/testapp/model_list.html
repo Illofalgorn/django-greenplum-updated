@@ -1,0 +1,49 @@
+{% extends "testapp/base.html" %}
+
+{% block title %}{{ label }} — Greenplum demo{% endblock %}
+
+{% block content %}
+    <h1>{{ label }}</h1>
+    <p class="sub">{{ description }}</p>
+
+    <h2>Rows ({{ rows|length }})</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>id</th>
+                {% for col in columns %}<th>{{ col }}</th>{% endfor %}
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+                <tr>
+                    <td>{{ row.pk }}</td>
+                    {% for value in row.values %}<td>{{ value }}</td>{% endfor %}
+                    <td>
+                        <form class="inline" method="post"
+                              action="{% url 'testapp:model_delete' key row.pk %}">
+                            {% csrf_token %}
+                            <button class="btn danger" type="submit">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="{{ columns|length|add:2 }}">No rows yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <h2>Add new {{ label }}</h2>
+    <form method="post">
+        {% csrf_token %}
+        {% for field in form %}
+            <div class="field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}<div class="sub">{{ field.errors }}</div>{% endif %}
+            </div>
+        {% endfor %}
+        <button class="btn" type="submit">Create</button>
+    </form>
+{% endblock %}
