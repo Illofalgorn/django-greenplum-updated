@@ -86,7 +86,7 @@ DATABASES = {
         'HOST'    : '127.0.0.1',
         # Defaults to 5439 (Greenplum 7); override with GP_PORT=5433 to target
         # the Greenplum 6 docker-compose service.
-        'PORT'    : '5439'#os.environ.get('GP_PORT', '5439'),
+        'PORT'    : os.environ.get('GP_PORT', '5439'),
 
     }
 

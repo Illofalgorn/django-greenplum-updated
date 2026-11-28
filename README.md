@@ -11,7 +11,7 @@ Originally authored by [souno](https://github.com/souno).
 - Python 3.10+
 - Django >= 3.0 (tested up to Django 6.0)
 - Greenplum 6 or newer (Greenplum 6 ≈ PostgreSQL 9.4, Greenplum 7 ≈ PostgreSQL 12)
-- psycopg2 (or psycopg2-binary on Linux)
+- psycopg 3 (`psycopg[binary]>=3.1.8`, recommended) or psycopg2 (psycopg2-binary)
 
 ---
 

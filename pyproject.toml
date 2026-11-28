@@ -4,12 +4,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "django-greenplum-updated"
-version = "0.1.4"
+version = "0.1.5"
 requires-python = ">=3.10"
 dependencies = [
     'django >= 3.0',
-    "psycopg2; sys_platform != 'linux'",
-    "psycopg2-binary; sys_platform == 'linux'"
+    "psycopg[binary]>=3.1.8",
 ]
 readme = "README.md"
 
@@ -35,8 +34,11 @@ DJANGO_SETTINGS_MODULE = "example_project.settings"
 pythonpath = ["tests/example_project"]
 
 [project.optional-dependencies]
+psycopg2 = [
+    "psycopg2; sys_platform != 'linux'",
+    "psycopg2-binary; sys_platform == 'linux'",
+]
 test = [
     "pytest",
     "pytest-django",
-    "psycopg2-binary", # Нужен для тестов, если не установлен в системе
 ]

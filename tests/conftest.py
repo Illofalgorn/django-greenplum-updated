@@ -14,15 +14,26 @@ GP_PORT = int(os.environ.get('GP_PORT', '5439'))
 def _gp_available() -> bool:
     """Return True if Greenplum is reachable (used by docker-compose service)."""
     try:
-        import psycopg2
-        conn = psycopg2.connect(
-            host='127.0.0.1',
-            port=GP_PORT,
-            user='gpadmin',
-            password='pivotal',
-            dbname='default',
-            connect_timeout=3,
-        )
+        try:
+            import psycopg
+            conn = psycopg.connect(
+                host='127.0.0.1',
+                port=GP_PORT,
+                user='gpadmin',
+                password='pivotal',
+                dbname='default',
+                connect_timeout=3,
+            )
+        except ImportError:
+            import psycopg2
+            conn = psycopg2.connect(
+                host='127.0.0.1',
+                port=GP_PORT,
+                user='gpadmin',
+                password='pivotal',
+                dbname='default',
+                connect_timeout=3,
+            )
         conn.close()
         return True
     except Exception:

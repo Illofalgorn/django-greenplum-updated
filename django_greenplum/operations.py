@@ -1,7 +1,7 @@
-from psycopg2.extras import Inet
-
 from django.conf import settings
 from django.db.backends.base.operations import BaseDatabaseOperations
+
+from .psycopg_any import Inet, is_psycopg3, mogrify
 
 
 class DatabaseOperations(BaseDatabaseOperations):
@@ -12,6 +12,21 @@ class DatabaseOperations(BaseDatabaseOperations):
         'BigAutoField'  : 'bigint',
         'SmallAutoField': 'smallint',
     }
+
+    if is_psycopg3:
+        from psycopg.types import numeric
+
+        integerfield_type_map = {
+            "SmallIntegerField": numeric.Int2,
+            "IntegerField": numeric.Int4,
+            "BigIntegerField": numeric.Int8,
+            "PositiveSmallIntegerField": numeric.Int2,
+            "PositiveIntegerField": numeric.Int4,
+            "PositiveBigIntegerField": numeric.Int8,
+        }
+
+    def compose_sql(self, sql, params):
+        return mogrify(sql, params, self.connection)
 
     def unification_cast_sql(self, output_field):
         internal_type = output_field.get_internal_type()
@@ -210,10 +225,12 @@ class DatabaseOperations(BaseDatabaseOperations):
             return ['DISTINCT'], []
 
     def last_executed_query(self, cursor, sql, params):
-        # https://www.psycopg.org/docs/cursor.html#cursor.query
+        # https://www.psycopg.org/psycopg3/docs/api/cursors.html#psycopg.ClientCursor.query
         # The query attribute is a Psycopg extension to the DB API 2.0.
-        if cursor.query is not None:
-            return cursor.query.decode()
+        if getattr(cursor, "query", None) is not None:
+            return cursor.query.decode() if isinstance(cursor.query, bytes) else cursor.query
+        if getattr(cursor, "statement", None) is not None:
+            return cursor.statement
         return None
 
     def return_insert_columns(self, fields):
