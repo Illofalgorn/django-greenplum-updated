@@ -9,6 +9,13 @@ from django.db.backends.base.introspection import (
 )
 from django.db.models import Index
 
+try:
+    from django.db.models import DB_CASCADE, DB_SET_DEFAULT, DB_SET_NULL, DO_NOTHING
+
+    _HAS_DB_ON_DELETE = True
+except ImportError:
+    _HAS_DB_ON_DELETE = False
+
 FieldInfo = namedtuple('FieldInfo', [*BaseFieldInfo._fields, 'is_autofield', 'comment'])
 TableInfo = namedtuple('TableInfo', [*BaseTableInfo._fields, 'comment'])
 
@@ -41,6 +48,14 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
     index_default_access_method = 'btree'
 
     ignored_tables = []
+
+    if _HAS_DB_ON_DELETE:
+        on_delete_types = {
+            'a': DO_NOTHING,
+            'c': DB_CASCADE,
+            'd': DB_SET_DEFAULT,
+            'n': DB_SET_NULL,
+        }
 
     def get_field_type(self, data_type, description):
         field_type = super().get_field_type(data_type, description)
@@ -107,9 +122,14 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
             if self.connection.features.supports_table_partitions
             else 'FALSE'
         )
+        schema, relname = self._parse_table_identifier(table_name)
+        lookup_name = relname or table_name
+        schema_clause, params = self._schema_filter_sql(schema, lookup_name)
         cursor.execute(
             """
             SELECT
+                c.oid,
+                n.nspname,
                 a.attname AS column_name,
                 NOT (a.attnotnull OR (t.typtype = 'd' AND t.typnotnull)) AS is_nullable,
                 pg_get_expr(ad.adbin, ad.adrelid) AS column_default,
@@ -124,15 +144,30 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
             JOIN pg_namespace n ON c.relnamespace = n.oid
             WHERE c.relkind IN ('f', 'm', 'p', 'r', 'v', 'x')
               AND c.relname = %s
+              {schema_clause}
               AND a.attnum > 0
               AND NOT a.attisdropped
-              AND n.nspname NOT IN ('pg_catalog', 'pg_toast')
-              AND pg_catalog.pg_table_is_visible(c.oid)
-            """.format(autofield=autofield_expr),
-            [table_name],
+            ORDER BY
+              pg_catalog.pg_table_is_visible(c.oid) DESC,
+              n.nspname ASC,
+              a.attnum ASC
+            """.format(autofield=autofield_expr, schema_clause=schema_clause),
+            params,
         )
-        field_map = {line[0]: line[1:] for line in cursor.fetchall()}
-        cursor.execute("SELECT * FROM %s LIMIT 1" % self.connection.ops.quote_name(table_name))
+        rows = cursor.fetchall()
+        quote_name = self.connection.ops.quote_name
+        if rows:
+            target_oid, resolved_schema = rows[0][0], rows[0][1]
+            field_map = {row[2]: row[3:] for row in rows if row[0] == target_oid}
+            target_sql = '%s.%s' % (quote_name(resolved_schema), quote_name(lookup_name))
+        else:
+            field_map = {}
+            target_sql = (
+                '%s.%s' % (quote_name(schema), quote_name(lookup_name))
+                if schema
+                else quote_name(lookup_name)
+            )
+        cursor.execute("SELECT * FROM %s LIMIT 1" % target_sql)
         return [
             FieldInfo(
                 line.name,
@@ -140,17 +175,24 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
                 # display_size is always None on psycopg2.
                 line.internal_size if line.display_size is None else line.display_size,
                 line.internal_size,
-                line.precision,
-                line.scale,
+                # precision and scale are always 2^16 - 1 on psycopg2 for
+                # DecimalFields with no precision.
+                None if line.precision == 2**16 - 1 else line.precision,
+                None if line.scale == 2**16 - 1 else line.scale,
                 *field_map[line.name],
             )
             for line in cursor.description
         ]
 
     def get_sequences(self, cursor, table_name, table_fields=()):
+        schema, relname = self._parse_table_identifier(table_name)
+        if not relname:
+            return []
+        schema_clause, params = self._schema_filter_sql(schema, relname)
         cursor.execute(
             """
             SELECT
+                tbl.oid,
                 s.relname AS sequence_name,
                 a.attname AS colname
             FROM pg_class s
@@ -160,38 +202,76 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
             JOIN pg_attribute a ON d.refobjid = a.attrelid
                 AND d.refobjsubid = a.attnum
             JOIN pg_class tbl ON tbl.oid = d.refobjid
-                AND tbl.relname = %s
-                AND pg_catalog.pg_table_is_visible(tbl.oid)
+            JOIN pg_namespace n ON n.oid = tbl.relnamespace
             WHERE s.relkind = 'S'
-            """,
-            [table_name],
+              AND tbl.relname = %%s
+              %s
+            ORDER BY
+                pg_catalog.pg_table_is_visible(tbl.oid) DESC,
+                n.nspname ASC
+            """ % schema_clause,
+            params,
         )
+        rows = cursor.fetchall()
+        if not rows:
+            return []
+        target_oid = rows[0][0]
         return [
-            {'name': row[0], 'table': table_name, 'column': row[1]}
-            for row in cursor.fetchall()
+            {'name': row[1], 'table': table_name, 'column': row[2]}
+            for row in rows
+            if row[0] == target_oid
         ]
+
+    def _get_foreign_key_rows(self, cursor, table_name):
+        schema, relname = self._parse_table_identifier(table_name)
+        if not relname:
+            return []
+        schema_clause, params = self._schema_filter_sql(schema, relname)
+        cursor.execute(
+            """
+            SELECT
+                c1.oid,
+                a1.attname,
+                c2.relname,
+                a2.attname,
+                con.confdeltype::text
+            FROM pg_constraint con
+            LEFT JOIN pg_class c1 ON con.conrelid = c1.oid
+            LEFT JOIN pg_namespace n ON n.oid = c1.relnamespace
+            LEFT JOIN pg_class c2 ON con.confrelid = c2.oid
+            LEFT JOIN pg_attribute a1 ON c1.oid = a1.attrelid AND a1.attnum = con.conkey[1]
+            LEFT JOIN pg_attribute a2 ON c2.oid = a2.attrelid AND a2.attnum = con.confkey[1]
+            WHERE c1.relname = %%s
+              %s
+              AND con.contype = 'f'
+              AND c1.relnamespace = c2.relnamespace
+            ORDER BY
+                pg_catalog.pg_table_is_visible(c1.oid) DESC,
+                n.nspname ASC
+            """ % schema_clause,
+            params,
+        )
+        rows = cursor.fetchall()
+        if not rows:
+            return []
+        target_oid = rows[0][0]
+        return [row[1:] for row in rows if row[0] == target_oid]
 
     def get_relations(self, cursor, table_name):
         """
-        Return a dictionary of {field_name: (field_name_other_table, other_table)}
-        representing all relationships to the given table.
+        Return a dictionary representing all foreign key relationships on the
+        given table.
         """
-        return {row[0]: (row[2], row[1]) for row in self.get_key_columns(cursor, table_name)}
+        fk_rows = self._get_foreign_key_rows(cursor, table_name)
+        if _HAS_DB_ON_DELETE:
+            return {
+                row[0]: (row[2], row[1], self.on_delete_types.get(row[3]))
+                for row in fk_rows
+            }
+        return {row[0]: (row[2], row[1]) for row in fk_rows}
 
     def get_key_columns(self, cursor, table_name):
-        cursor.execute("""
-                       SELECT a1.attname, c2.relname, a2.attname
-                       FROM pg_constraint con
-                                LEFT JOIN pg_class c1 ON con.conrelid = c1.oid
-                                LEFT JOIN pg_class c2 ON con.confrelid = c2.oid
-                                LEFT JOIN pg_attribute a1 ON c1.oid = a1.attrelid AND a1.attnum = con.conkey[1]
-                                LEFT JOIN pg_attribute a2 ON c2.oid = a2.attrelid AND a2.attnum = con.confkey[1]
-                       WHERE c1.relname = %s
-                         AND con.contype = 'f'
-                         AND c1.relnamespace = c2.relnamespace
-                         AND pg_catalog.pg_table_is_visible(c1.oid)
-                       """, [table_name])
-        return cursor.fetchall()
+        return [row[:3] for row in self._get_foreign_key_rows(cursor, table_name)]
 
     def get_constraints(self, cursor, table_name):
         """
@@ -199,31 +279,55 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
         one or more columns. Also retrieve the definition of expression-based
         indexes.
         """
+        schema, relname = self._parse_table_identifier(table_name)
+        if not relname:
+            return {}
+        schema_clause, params = self._schema_filter_sql(schema, relname)
+        target_oid_sql = (
+            """
+            (
+                SELECT c0.oid
+                FROM pg_catalog.pg_class c0
+                JOIN pg_catalog.pg_namespace n ON n.oid = c0.relnamespace
+                WHERE c0.relname = %%s
+                  AND c0.relkind IN ('f', 'm', 'p', 'r', 'v', 'x')
+                  %s
+                ORDER BY
+                    pg_catalog.pg_table_is_visible(c0.oid) DESC,
+                    n.nspname ASC
+                LIMIT 1
+            )
+            """ % schema_clause
+        )
+
         constraints = {}
         # Loop over the key table, collecting things as constraints. The column
         # array must return column names in the same order in which they were
         # created.
-        cursor.execute("""
-                       SELECT c.conname,
-                              array(
-                                      SELECT attname
-                                      FROM unnest(c.conkey) WITH ORDINALITY cols(colid, arridx)
-                                               JOIN pg_attribute AS ca ON cols.colid = ca.attnum
-                                      WHERE ca.attrelid = c.conrelid
-                                      ORDER BY cols.arridx
-                              ),
-                              c.contype,
-                              (SELECT fkc.relname || '.' || fka.attname
-                               FROM pg_attribute AS fka
-                                        JOIN pg_class AS fkc ON fka.attrelid = fkc.oid
-                               WHERE fka.attrelid = c.confrelid
-                                 AND fka.attnum = c.confkey[1]),
-                              cl.reloptions
-                       FROM pg_constraint AS c
-                                JOIN pg_class AS cl ON c.conrelid = cl.oid
-                       WHERE cl.relname = %s
-                         AND pg_catalog.pg_table_is_visible(cl.oid)
-                       """, [table_name])
+        cursor.execute(
+            """
+            SELECT c.conname,
+                   array(
+                       SELECT attname
+                       FROM unnest(c.conkey) WITH ORDINALITY cols(colid, arridx)
+                       JOIN pg_attribute AS ca ON cols.colid = ca.attnum
+                       WHERE ca.attrelid = c.conrelid
+                       ORDER BY cols.arridx
+                   ),
+                   c.contype::text,
+                   (SELECT fkc.relname || '.' || fka.attname
+                    FROM pg_attribute AS fka
+                    JOIN pg_class AS fkc ON fka.attrelid = fkc.oid
+                    WHERE fka.attrelid = c.confrelid
+                      AND fka.attnum = c.confkey[1]),
+                   cl.reloptions
+            FROM pg_constraint AS c
+            JOIN pg_class AS cl ON c.conrelid = cl.oid
+            WHERE cl.oid = %s
+              AND c.contype != 'n'
+            """ % target_oid_sql,
+            params,
+        )
         for constraint, columns, kind, used_cols, options in cursor.fetchall():
             constraints[constraint] = {
                 "columns"    : columns,
@@ -236,42 +340,48 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
                 "options"    : options,
             }
         # Now get indexes
-        cursor.execute("""
-                       SELECT indexname,
-                              array_agg(attname ORDER BY arridx),
-                              indisunique,
-                              indisprimary,
-                              array_agg(ordering ORDER BY arridx),
-                              amname,
-                              exprdef,
-                              s2.attoptions
-                       FROM (SELECT c2.relname    as indexname,
-                                    idx.*,
-                                    attr.attname,
-                                    am.amname,
-                                    CASE
-                                        WHEN idx.indexprs IS NOT NULL THEN
-                                            pg_get_indexdef(idx.indexrelid)
-                                        END       AS exprdef,
-                                    CASE am.amname
-                                        WHEN %s THEN
-                                            CASE (option & 1)
-                                                WHEN 1 THEN 'DESC'
-                                                ELSE 'ASC'
-                                                END
-                                        END       as ordering,
-                                    c2.reloptions as attoptions
-                             FROM (SELECT *
-                                   FROM pg_index i,
-                                        unnest(i.indkey, i.indoption) WITH ORDINALITY koi(key, option, arridx)) idx
-                                      LEFT JOIN pg_class c ON idx.indrelid = c.oid
-                                      LEFT JOIN pg_class c2 ON idx.indexrelid = c2.oid
-                                      LEFT JOIN pg_am am ON c2.relam = am.oid
-                                      LEFT JOIN pg_attribute attr ON attr.attrelid = c.oid AND attr.attnum = idx.key
-                             WHERE c.relname = %s
-                               AND pg_catalog.pg_table_is_visible(c.oid)) s2
-                       GROUP BY indexname, indisunique, indisprimary, amname, exprdef, attoptions;
-                       """, [self.index_default_access_method, table_name])
+        cursor.execute(
+            """
+            SELECT indexname,
+                   array_agg(attname ORDER BY arridx),
+                   indisunique,
+                   indisprimary,
+                   array_agg(ordering ORDER BY arridx),
+                   amname,
+                   exprdef,
+                   s2.attoptions
+            FROM (
+                SELECT c2.relname AS indexname,
+                       idx.*,
+                       attr.attname,
+                       am.amname,
+                       CASE
+                           WHEN idx.indexprs IS NOT NULL THEN
+                               pg_get_indexdef(idx.indexrelid)
+                       END AS exprdef,
+                       CASE am.amname
+                           WHEN %%s THEN
+                               CASE (option & 1)
+                                   WHEN 1 THEN 'DESC'
+                                   ELSE 'ASC'
+                               END
+                       END AS ordering,
+                       c2.reloptions AS attoptions
+                FROM (
+                    SELECT *
+                    FROM pg_index i,
+                         unnest(i.indkey, i.indoption) WITH ORDINALITY koi(key, option, arridx)
+                ) idx
+                LEFT JOIN pg_class c ON idx.indrelid = c.oid
+                LEFT JOIN pg_class c2 ON idx.indexrelid = c2.oid
+                LEFT JOIN pg_am am ON c2.relam = am.oid
+                LEFT JOIN pg_attribute attr ON attr.attrelid = c.oid AND attr.attnum = idx.key
+                WHERE c.oid = %s
+            ) s2
+            GROUP BY indexname, indisunique, indisprimary, amname, exprdef, attoptions;
+            """ % target_oid_sql,
+            [self.index_default_access_method, *params],
+        )
         for index, columns, unique, primary, orders, type_, definition, options in cursor.fetchall():
             if index not in constraints:
                 basic_index = (

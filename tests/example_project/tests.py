@@ -25,3 +25,8 @@ if __name__ == "__main__":
             "get_table_description('testapp_events'):",
             connections['gp'].introspection.get_table_description(cursor, 'testapp_events'),
         )
+        for tbl in ('testapp_events', 'testapp_orders', 'testapp_sales'):
+            print(
+                f"get_partition_info({tbl!r}):",
+                connections['gp'].introspection.get_partition_info(cursor, tbl),
+            )

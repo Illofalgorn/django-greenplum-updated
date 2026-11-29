@@ -206,7 +206,7 @@ class TestLiveIntrospection:
         }
 
     def test_get_partition_info_custom_schema_outside_search_path(self, gp_connection):
-        """Tables in custom schemas (e.g. ``dwh``) work even with default ``search_path``."""
+        """Tables in custom schemas (e.g. ``dwh``/``ods``) work across all introspection methods."""
         intr = gp_connection.introspection
         with gp_connection.cursor() as cursor:
             cursor.execute('DROP SCHEMA IF EXISTS _gp_custom_dwh CASCADE')
@@ -215,8 +215,9 @@ class TestLiveIntrospection:
                 cursor.execute(
                     """
                     CREATE TABLE _gp_custom_dwh.fact_visits (
-                        id int,
-                        visit_date date
+                        id serial,
+                        visit_date date NOT NULL,
+                        PRIMARY KEY (id, visit_date)
                     )
                     DISTRIBUTED BY (id)
                     PARTITION BY RANGE (visit_date) (
@@ -243,6 +244,24 @@ class TestLiveIntrospection:
                 ):
                     assert intr.is_partitioned(cursor, ident) is True
                     assert intr.get_partition_info(cursor, ident) == expected
+                    desc = intr.get_table_description(cursor, ident)
+                    assert [c.name for c in desc] == ['id', 'visit_date']
+                    assert desc[1].null_ok is False
+                    seqs = intr.get_sequences(cursor, ident)
+                    assert len(seqs) == 1 and seqs[0]['column'] == 'id'
+                    constraints = intr.get_constraints(cursor, ident)
+                    assert any(c['primary_key'] for c in constraints.values())
+
+                out = StringIO()
+                call_command(
+                    'inspectdb',
+                    '_gp_custom_dwh.fact_visits',
+                    database='gp',
+                    stdout=out,
+                )
+                code = out.getvalue()
+                assert 'class GpCustomDwhFactVisits(models.Model):' in code
+                assert 'greenplum_partition = RangePartition(' in code
             finally:
                 cursor.execute('DROP SCHEMA IF EXISTS _gp_custom_dwh CASCADE')
 

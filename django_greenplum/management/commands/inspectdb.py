@@ -100,19 +100,24 @@ class Command(BaseCommand):
         # need to open extra cursors while iterating the generator below.
         # ------------------------------------------------------------------
         partition_by_class = {}
-        try:
-            with connection.cursor() as cursor:
-                tables = connection.introspection.get_table_list(cursor)
-        except Exception:
-            # If we cannot even list the tables (e.g. not connected), fall back
-            # to the standard command without injecting anything.
-            yield from super().handle_inspection(options)
-            return
+        explicit_tables = options.get('table') or []
+        if explicit_tables:
+            candidate_names = list(explicit_tables)
+        else:
+            try:
+                with connection.cursor() as cursor:
+                    tables = connection.introspection.get_table_list(cursor)
+            except Exception:
+                # If we cannot even list the tables (e.g. not connected), fall back
+                # to the standard command without injecting anything.
+                yield from super().handle_inspection(options)
+                return
+            candidate_names = [
+                table_info.name for table_info in tables if table_info.type == 't'
+            ]
 
         with connection.cursor() as cursor:
-            for table_info in tables:
-                if table_info.type != 't':
-                    continue
+            for table_name in candidate_names:
                 # Collect partition info per-table so that a single problematic
                 # table (an unusual partition definition, a catalog query that
                 # errors, …) only skips *that* table instead of discarding the
@@ -121,14 +126,14 @@ class Command(BaseCommand):
                 # ``greenplum_partition`` attribute.
                 try:
                     info = connection.introspection.get_partition_info(
-                        cursor, table_info.name
+                        cursor, table_name
                     )
                 except Exception:
                     info = None
                 if info:
                     attr_lines = list(_partition_attr_lines(info))
                     if attr_lines:
-                        partition_by_class[_table2model(table_info.name)] = attr_lines
+                        partition_by_class[_table2model(table_name)] = attr_lines
 
         # Determine whether we actually need partition imports
         needs_import = bool(partition_by_class)
