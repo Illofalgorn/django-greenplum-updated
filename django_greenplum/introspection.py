@@ -8,6 +8,7 @@ from django.db.backends.base.introspection import (
     TableInfo as BaseTableInfo,
 )
 from django.db.models import Index
+from django_greenplum.partition import RangePartition, ListPartition
 
 try:
     from django.db.models import DB_CASCADE, DB_SET_DEFAULT, DB_SET_NULL, DO_NOTHING
@@ -18,7 +19,10 @@ except ImportError:
 
 FieldInfo = namedtuple('FieldInfo', [*BaseFieldInfo._fields, 'is_autofield', 'comment'])
 TableInfo = namedtuple('TableInfo', [*BaseTableInfo._fields, 'comment'])
-
+PARTITION_CLASSES = {
+    'range': RangePartition,
+    'list' : ListPartition,
+}
 
 class DatabaseIntrospection(BaseDatabaseIntrospection):
     # Maps type codes to Django Field types.
@@ -1118,3 +1122,23 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
                     except ValueError:
                         values.append(stripped)
         return values
+
+
+    @staticmethod
+    def build_partition(info: dict | None):
+        if not info:
+            return None
+
+        kwargs = dict(info)
+        part_type = kwargs.pop('type', None)
+        cls = PARTITION_CLASSES.get(part_type)
+        if cls is None:
+            # Например, 'hash' в GP7 — отдельного класса HashPartition пока нет
+            return None
+
+        # У таблиц без дочерних партиций (или только с DEFAULT) partitions == [],
+        # а конструкторы RangePartition/ListPartition требуют every или непустой partitions
+        if 'every' not in kwargs and not kwargs.get('partitions'):
+            return None
+
+        return cls(**kwargs)

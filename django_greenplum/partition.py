@@ -43,10 +43,10 @@ lets ``makemigrations`` notice when a partition definition is added, changed or
 removed.
 """
 
-
 # Name under which the partition descriptor is registered as a model option so
 # that Django's migration autodetector can track it.
 PARTITION_OPTION = 'greenplum_partition'
+from django.db import connections
 
 
 def _freeze(value):
@@ -127,15 +127,15 @@ class RangePartition(_PartitionBase):
     """
 
     def __init__(
-        self,
-        column,
-        start=None,
-        end=None,
-        every=None,
-        partitions=None,
-        start_inclusive=True,
-        end_exclusive=True,
-        default_partition=None,
+            self,
+            column,
+            start=None,
+            end=None,
+            every=None,
+            partitions=None,
+            start_inclusive=True,
+            end_exclusive=True,
+            default_partition=None,
     ):
         if every is not None and partitions is not None:
             raise ValueError("Specify either 'every' or 'partitions', not both.")
@@ -188,13 +188,13 @@ class RangePartition(_PartitionBase):
                 "END (%(end)s) %(end_kw)s "
                 "EVERY (%(every)s)%(default)s)"
             ) % {
-                'col': col,
-                'start': start_val,
+                'col'     : col,
+                'start'   : start_val,
                 'start_kw': start_kw,
-                'end': end_val,
-                'end_kw': end_kw,
-                'every': every_sql,
-                'default': default_sql,
+                'end'     : end_val,
+                'end_kw'  : end_kw,
+                'every'   : every_sql,
+                'default' : default_sql,
             }
 
         # Manual named partitions
@@ -204,11 +204,11 @@ class RangePartition(_PartitionBase):
                 "PARTITION %(name)s "
                 "START (%(start)s) %(start_kw)s "
                 "END (%(end)s) %(end_kw)s" % {
-                    'name': schema_editor.quote_name(name),
-                    'start': schema_editor.quote_value(part_start),
+                    'name'    : schema_editor.quote_name(name),
+                    'start'   : schema_editor.quote_value(part_start),
                     'start_kw': start_kw,
-                    'end': schema_editor.quote_value(part_end),
-                    'end_kw': end_kw,
+                    'end'     : schema_editor.quote_value(part_end),
+                    'end_kw'  : end_kw,
                 }
             )
         if self.default_partition is not None:
@@ -218,7 +218,7 @@ class RangePartition(_PartitionBase):
                 )
             )
         return "PARTITION BY RANGE (%(col)s) (\n    %(parts)s\n)" % {
-            'col': col,
+            'col'  : col,
             'parts': ',\n    '.join(parts),
         }
 
@@ -289,7 +289,7 @@ class ListPartition(_PartitionBase):
             )
             parts.append(
                 "PARTITION %(name)s VALUES (%(values)s)" % {
-                    'name': schema_editor.quote_name(name),
+                    'name'  : schema_editor.quote_name(name),
                     'values': quoted_values,
                 }
             )
@@ -300,7 +300,7 @@ class ListPartition(_PartitionBase):
                 )
             )
         return "PARTITION BY LIST (%(col)s) (\n    %(parts)s\n)" % {
-            'col': col,
+            'col'  : col,
             'parts': ',\n    '.join(parts),
         }
 
@@ -407,11 +407,11 @@ def install_partition_migration_support():
     #    tuple that ``state`` imported by value, so patch both bindings.
     if PARTITION_OPTION not in options_module.DEFAULT_NAMES:
         options_module.DEFAULT_NAMES = (
-            options_module.DEFAULT_NAMES + (PARTITION_OPTION,)
+                options_module.DEFAULT_NAMES + (PARTITION_OPTION,)
         )
     if PARTITION_OPTION not in state_module.DEFAULT_NAMES:
         state_module.DEFAULT_NAMES = (
-            state_module.DEFAULT_NAMES + (PARTITION_OPTION,)
+                state_module.DEFAULT_NAMES + (PARTITION_OPTION,)
         )
 
     # 2. Make the autodetector diff and preserve the option (it drives
@@ -424,3 +424,7 @@ def install_partition_migration_support():
     class_prepared.connect(_lift_partition_option, dispatch_uid='gp_partition_lift')
     for model in apps.get_models():
         _lift_partition_option(sender=model)
+
+
+
+
